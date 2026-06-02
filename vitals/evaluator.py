@@ -1,0 +1,59 @@
+"""Evaluator — чистая функция: метрики + прошлое состояние -> (state, reasons).
+
+Без сторонних зависимостей и GTK, чтобы юнит-тестить изолированно.
+"""
+from __future__ import annotations
+
+from .config import Config
+
+LEVELS = ["green", "yellow", "red"]
+
+
+def evaluate(m: dict, prev_state: str, cfg: Config) -> tuple[str, list[str]]:
+    level = 0
+    reasons: list[str] = []
+
+    # --- RAM с гистерезисом ---
+    avail = m["mem_avail_pct"]
+    prev_red = prev_state == "red"
+    prev_yellow = prev_state in ("yellow", "red")
+    red_thr = cfg.ram_red_exit_pct if prev_red else cfg.ram_red_pct
+    yellow_thr = cfg.ram_yellow_exit_pct if prev_yellow else cfg.ram_yellow_pct
+    if avail < red_thr:
+        level = 2
+        reasons.append(f"RAM {avail:.0f}% free")
+    elif avail < yellow_thr:
+        level = max(level, 1)
+        reasons.append(f"RAM {avail:.0f}% free")
+
+    # --- спайки процессов ---
+    for sp in m.get("spikes", []):
+        level = 2
+        reasons.append(f"{sp['name']} {sp['from_gb']:.1f}G→{sp['to_gb']:.1f}G")
+
+    # --- одиночная прожора ---
+    if m.get("biggest_pct", 0) >= cfg.biggest_proc_pct:
+        level = 2
+        reasons.append(f"{m['biggest_name']} {m['biggest_pct']:.0f}% RAM")
+
+    # --- swap-шторм ---
+    if m.get("swap_out_rate", 0) >= cfg.swap_out_red_mb_s:
+        level = 2
+        reasons.append(f"swap-out {m['swap_out_rate']:.0f}MB/s")
+
+    # --- VRAM (если доступна) ---
+    vfree = m.get("vram_free_pct")
+    if vfree is not None:
+        if vfree < cfg.vram_red_pct:
+            level = 2
+            reasons.append(f"VRAM {vfree:.0f}% free")
+        elif vfree < cfg.vram_yellow_pct:
+            level = max(level, 1)
+            reasons.append(f"VRAM {vfree:.0f}% free")
+
+    # --- load average ---
+    if m.get("load1", 0) >= cfg.load_yellow_factor * m.get("ncpu", 1):
+        level = max(level, 1)
+        reasons.append(f"load {m['load1']:.0f}")
+
+    return LEVELS[level], reasons
