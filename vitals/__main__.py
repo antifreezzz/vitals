@@ -25,6 +25,11 @@ def run_once(cfg: Config) -> None:
     print(f"reasons  : {', '.join(reasons) or '—'}")
     print(f"RAM free : {m['mem_avail_gb']:.1f}G ({m['mem_avail_pct']:.0f}%)")
     print(f"swap-out : {m['swap_out_rate']:.1f} MB/s")
+    psi = m.get("mem_psi_full10")
+    if psi is not None:
+        print(f"PSI full : {psi:.1f}%  (some {m.get('mem_psi_some10', 0.0):.1f}%)")
+    else:
+        print("PSI full : недоступен")
     print(f"load1    : {m['load1']:.2f} / {m['ncpu']} cpu")
     print(f"biggest  : {m['biggest_name']} ({m['biggest_pct']:.0f}% RAM)")
     if vram is not None:
