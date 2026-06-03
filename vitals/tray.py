@@ -221,10 +221,14 @@ class App:
         # --- авто-kill виновника в предсмертном состоянии ---
         victim = self.autokiller.decide(m)
         if victim is not None:
+            # _kill сам показывает попап «🔪 Авто-kill <жертва>». Не перетираем
+            # его попапом давления в этом же тике — пусть юзер увидит, кого убили.
+            # Сбрасываем _last_*, чтобы попап давления честно вернулся след. тиком.
             self._kill(victim.pid, victim.name, auto=True)
+            self._last_body, self._last_rank = None, None
 
         # --- одна живая всплывашка ---
-        if rank >= 1 and not muted:
+        elif rank >= 1 and not muted:
             body = "; ".join(reasons) or header
             if body != self._last_body or rank != self._last_rank:
                 self.notifier.update(
