@@ -22,7 +22,7 @@ def choose_victim(candidates, growth: dict, cfg: Config, exclude_pids=()):
     floor_rss = cfg.kill_min_rss_gb * GB
     floor_growth = cfg.kill_min_growth_gb * GB
     best = None
-    best_g = floor_growth
+    best_g = 0
     for p in candidates:
         if not p.mine or p.pid in exclude_pids:
             continue
@@ -31,13 +31,15 @@ def choose_victim(candidates, growth: dict, cfg: Config, exclude_pids=()):
         if p.rss < floor_rss:
             continue
         g = growth.get(p.pid, 0)
-        if g >= best_g:
+        if g < floor_growth:
+            continue
+        if best is None or g > best_g or (g == best_g and p.rss > best.rss):
             best, best_g = p, g
     return best
 
 
 class AutoKiller:
-    """Решает, когда и кого авто-killить. Кооулдаун и удержание PSI внутри."""
+    """Решает, когда и кого авто-killить. Кулдаун и удержание PSI внутри."""
 
     def __init__(self, cfg: Config):
         self.cfg = cfg
@@ -61,7 +63,7 @@ class AutoKiller:
         if psi is None or psi < self.cfg.psi_kill_pct:
             self._hold = 0
             return None
-        self._hold += 1
+        self._hold = min(self._hold + 1, self._need())
         if self._hold < self._need():
             return None
         victim = choose_victim(

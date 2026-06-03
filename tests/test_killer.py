@@ -109,3 +109,29 @@ def test_no_victim_keeps_hold_no_cooldown():
     assert ak.decide(flat, now=0.0) is None
     # как только виновник появился -> режем сразу (hold уже набран)
     assert ak.decide(_m(50.0), now=3.0).pid == 1
+
+
+def test_tie_break_prefers_larger_rss():
+    # равный рост -> режем больший по RSS (он сильнее давит)
+    cands = [P(1, "big", int(9 * GB)), P(2, "small", int(3 * GB))]
+    growth = {1: int(5 * GB), 2: int(5 * GB)}
+    v = choose_victim(cands, growth, _cfg())
+    assert v.pid == 1
+
+
+def test_growth_exactly_at_floor_is_eligible():
+    cands = [P(1, "edge", int(4 * GB))]
+    growth = {1: int(1 * GB)}  # ровно kill_min_growth_gb=1.0
+    v = choose_victim(cands, growth, _cfg())
+    assert v is not None and v.pid == 1
+
+
+def test_hold_capped_at_need():
+    ak = AutoKiller(_cfg(auto_kill=True, psi_kill_pct=40.0,
+                         psi_kill_secs=6, sample_interval=3))  # need=2
+    # PSI высок, но виновника нет -> hold не должен расти выше need
+    flat = dict(mem_psi_full10=50.0, tracked=[P(1, "x", int(8 * GB))],
+                growth={1: 0})
+    for i in range(10):
+        ak.decide(flat, now=float(i))
+    assert ak._hold <= ak._need()
