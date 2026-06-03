@@ -42,3 +42,17 @@ def test_forgets_dead_pid():
     tr.update([P(1, "x", int(1 * GB))])
     tr.update([])  # процесс исчез
     assert 1 not in tr.hist
+
+
+def test_growth_by_pid():
+    tr = ProcessTracker(Config(spike_window=999))
+    tr.update([P(1, "hog", int(2 * GB)), P(2, "calm", int(5 * GB))])
+    tr.update([P(1, "hog", int(7 * GB)), P(2, "calm", int(5 * GB))])
+    g = tr.growth_by_pid()
+    assert g[1] == int(7 * GB) - int(2 * GB)  # вырос на 5G
+    assert g[2] == 0                          # стабилен
+
+
+def test_growth_empty_when_no_history():
+    tr = ProcessTracker(Config())
+    assert tr.growth_by_pid() == {}

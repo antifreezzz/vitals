@@ -42,3 +42,13 @@ class ProcessTracker:
                 del self.hist[pid]
                 self.alerted.discard(pid)
         return spikes
+
+    def growth_by_pid(self) -> dict[int, int]:
+        """Рост RSS за окно по каждому pid: текущий rss − минимум в окне."""
+        out: dict[int, int] = {}
+        for pid, h in self.hist.items():
+            if not h:
+                continue
+            floor = min(r for _, r in h)
+            out[pid] = h[-1][1] - floor
+        return out
