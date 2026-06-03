@@ -5,8 +5,6 @@ format_label — чистая функция (тестируема). label_for �
 """
 from __future__ import annotations
 
-import os
-
 _CHROMISH = ("chrome", "chromium", "electron", "msedge", "brave", "opera")
 
 
