@@ -88,12 +88,12 @@ class Notifier:
         try:
             out = subprocess.run(
                 build_send_args(title, body, urgent, self._send_id),
-                capture_output=True, text=True,
+                capture_output=True, text=True, timeout=2,
             )
             sid = out.stdout.strip()
             if sid.isdigit():
                 self._send_id = int(sid)
-        except FileNotFoundError:
+        except (FileNotFoundError, subprocess.TimeoutExpired):
             pass
 
     def close(self) -> None:

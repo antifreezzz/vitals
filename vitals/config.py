@@ -1,6 +1,7 @@
 """Конфиг vitals: датакласс + чтение/запись TOML в ~/.config/vitals/."""
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass, field
 
@@ -106,7 +107,7 @@ def render_toml(cfg: Config) -> str:
         elif isinstance(v, str):
             val = f'"{v}"'
         elif isinstance(v, list):
-            inner = ", ".join(f'"{x}"' for x in v)
+            inner = ", ".join(json.dumps(x) for x in v)
             val = f"[{inner}]"
         else:
             val = str(v)

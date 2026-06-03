@@ -32,3 +32,9 @@ def test_render_toml_serializes_list_and_bool():
     assert data["protect_names"] == ["foo", "bar"]
     assert data["auto_kill"] is True
     assert data["psi_kill_pct"] == 40.0
+
+
+def test_render_toml_escapes_special_chars_in_list():
+    text = render_toml(Config(protect_names=['ok', 'we"ird', 'back\\slash']))
+    data = tomllib.loads(text)  # must not raise
+    assert data["protect_names"] == ['ok', 'we"ird', 'back\\slash']

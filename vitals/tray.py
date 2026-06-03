@@ -149,12 +149,13 @@ class App:
             return
         self._kill(pid, name)
 
-    def _kill(self, pid: int, name: str, auto: bool = False) -> None:
+    def _kill(self, pid: int, name: str, auto: bool = False, detail: str = "") -> None:
         label = label_for(pid, name)
         tag = "AUTO-KILL" if auto else "KILL"
+        suffix = f" [{detail}]" if detail else ""
         try:
             os.kill(pid, signal.SIGTERM)
-            log_event(f"{tag} SIGTERM {label} ({pid})")
+            log_event(f"{tag} SIGTERM {label} ({pid}){suffix}")
         except ProcessLookupError:
             return
         except PermissionError:
@@ -224,7 +225,10 @@ class App:
             # _kill сам показывает попап «🔪 Авто-kill <жертва>». Не перетираем
             # его попапом давления в этом же тике — пусть юзер увидит, кого убили.
             # Сбрасываем _last_*, чтобы попап давления честно вернулся след. тиком.
-            self._kill(victim.pid, victim.name, auto=True)
+            pct = victim.rss / self.sampler.total * 100
+            psi = m.get("mem_psi_full10") or 0.0
+            detail = f"rss={victim.rss / GB:.1f}G {pct:.0f}%RAM PSI={psi:.0f}%"
+            self._kill(victim.pid, victim.name, auto=True, detail=detail)
             self._last_body, self._last_rank = None, None
 
         # --- одна живая всплывашка ---
