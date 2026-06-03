@@ -12,11 +12,13 @@ import subprocess
 from .config import Config, LOG_PATH, GB, save_config
 from .evaluator import LEVELS, evaluate
 from .iconset import ensure_icons
-from .notify import log_event, notify
+from .notify import Notifier, log_event, notify
 from .sampler import Sampler
 from .tracker import ProcessTracker
 from . import gpu as gpu_mod
 from . import fullscreen as fs_mod
+from .killer import AutoKiller
+from .identify import label_for
 
 
 class App:
@@ -32,6 +34,10 @@ class App:
         self.icons = ensure_icons()
         self.sampler = Sampler(cfg)
         self.tracker = ProcessTracker(cfg)
+        self.autokiller = AutoKiller(cfg)
+        self.notifier = Notifier()
+        self._last_body: str | None = None
+        self._last_rank: int | None = None
         self.state = "green"
         self.row_targets: list[tuple | None] = [None] * cfg.top_n
 
@@ -80,6 +86,11 @@ class App:
         self.mute_item.connect("toggled", self._on_toggle_mute)
         menu.append(self.mute_item)
 
+        self.autokill_item = Gtk.CheckMenuItem(label="Авто-kill при предсмертном (PSI)")
+        self.autokill_item.set_active(self.cfg.auto_kill)
+        self.autokill_item.connect("toggled", self._on_toggle_autokill)
+        menu.append(self.autokill_item)
+
         logitem = Gtk.MenuItem(label="Открыть лог")
         logitem.connect("activate", lambda _w: subprocess.Popen(["xdg-open", LOG_PATH]))
         menu.append(logitem)
@@ -124,6 +135,11 @@ class App:
         save_config(self.cfg)
         log_event(f"mute_in_fullscreen -> {self.cfg.mute_in_fullscreen}")
 
+    def _on_toggle_autokill(self, widget) -> None:
+        self.cfg.auto_kill = widget.get_active()
+        save_config(self.cfg)
+        log_event(f"auto_kill -> {self.cfg.auto_kill}")
+
     def _on_kill_row(self, _widget, index: int) -> None:
         tgt = self.row_targets[index]
         if not tgt:
@@ -133,28 +149,36 @@ class App:
             return
         self._kill(pid, name)
 
-    def _kill(self, pid: int, name: str) -> None:
+    def _kill(self, pid: int, name: str, auto: bool = False) -> None:
+        label = label_for(pid, name)
+        tag = "AUTO-KILL" if auto else "KILL"
         try:
             os.kill(pid, signal.SIGTERM)
-            log_event(f"KILL SIGTERM {name} ({pid})")
-            notify("vitals", f"Послал SIGTERM: {name} ({pid})")
+            log_event(f"{tag} SIGTERM {label} ({pid})")
         except ProcessLookupError:
             return
         except PermissionError:
-            notify("vitals", f"Нет прав убить {name} ({pid})", urgent=True)
+            self.notifier.update("vitals", f"Нет прав убить {label} ({pid})", urgent=True)
             return
+
+        if auto:
+            self.notifier.update("🔪 Авто-kill", f"{label} ({pid})", urgent=True)
+        else:
+            notify("vitals", f"Послал SIGTERM: {label} ({pid})")
+
+        grace_ms = max(1, self.cfg.kill_grace_secs) * 1000
 
         def hard_kill():
             import psutil
             if psutil.pid_exists(pid):
                 try:
                     os.kill(pid, signal.SIGKILL)
-                    log_event(f"KILL SIGKILL {name} ({pid})")
+                    log_event(f"{tag} SIGKILL {label} ({pid})")
                 except OSError:
                     pass
             return False
 
-        self.GLib.timeout_add(3000, hard_kill)
+        self.GLib.timeout_add(grace_ms, hard_kill)
 
     # ------------------------------------------------------------------- tick
     def tick(self) -> bool:
@@ -186,22 +210,31 @@ class App:
         rank = LEVELS.index(new_state)
         prev_rank = LEVELS.index(self.state)
 
+        # журнал спайков/переходов (как раньше) — без отдельных попапов
         for sp in m["spikes"]:
-            msg = f"{sp['name']}: {sp['from_gb']:.1f}G→{sp['to_gb']:.1f}G"
-            log_event(f"SPIKE {msg}")
-            if not muted:
-                notify("⚠ Спайк памяти", msg, urgent=True)
-
+            log_event(f"SPIKE {sp['name']}: {sp['from_gb']:.1f}G→{sp['to_gb']:.1f}G")
         if rank > prev_rank and rank >= 1:
             log_event(f"STATE {self.state}->{new_state}: {'; '.join(reasons)}")
-            if not muted:
-                notify(
-                    f"{'🔴' if rank == 2 else '🟡'} Давление ресурсов",
-                    "; ".join(reasons) or header,
-                    urgent=(rank == 2),
-                )
         elif rank < prev_rank:
             log_event(f"STATE {self.state}->{new_state} (recovered)")
+
+        # --- авто-kill виновника в предсмертном состоянии ---
+        victim = self.autokiller.decide(m)
+        if victim is not None:
+            self._kill(victim.pid, victim.name, auto=True)
+
+        # --- одна живая всплывашка ---
+        if rank >= 1 and not muted:
+            body = "; ".join(reasons) or header
+            if body != self._last_body or rank != self._last_rank:
+                self.notifier.update(
+                    "🔴 Давление ресурсов" if rank == 2 else "🟡 Давление ресурсов",
+                    body, urgent=(rank == 2),
+                )
+                self._last_body, self._last_rank = body, rank
+        elif rank == 0 and self._last_rank is not None:
+            self.notifier.close()
+            self._last_body, self._last_rank = None, None
 
         self.state = new_state
         return True
