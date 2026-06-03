@@ -41,6 +41,12 @@ def evaluate(m: dict, prev_state: str, cfg: Config) -> tuple[str, list[str]]:
         level = 2
         reasons.append(f"swap-out {m['swap_out_rate']:.0f}MB/s")
 
+    # --- память: PSI-stall (предсмертное, full avg10) ---
+    psi = m.get("mem_psi_full10")
+    if psi is not None and psi >= cfg.psi_kill_pct:
+        level = 2
+        reasons.append(f"PSI full {psi:.0f}%")
+
     # --- VRAM (если доступна) ---
     vfree = m.get("vram_free_pct")
     if vfree is not None:

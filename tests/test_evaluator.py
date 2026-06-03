@@ -68,3 +68,17 @@ def test_hysteresis_stays_red_in_margin():
 
 def test_hysteresis_leaves_red_above_exit():
     assert evaluate(m(mem_avail_pct=20.0), "red", Config())[0] == "yellow"
+
+
+def test_red_psi_stall():
+    state, reasons = evaluate(m(mem_psi_full10=50.0), "green", Config())
+    assert state == "red" and any("PSI" in r for r in reasons)
+
+
+def test_psi_below_threshold_ignored():
+    assert evaluate(m(mem_psi_full10=10.0), "green", Config())[0] == "green"
+
+
+def test_psi_absent_ignored():
+    # нет ключа mem_psi_full10 -> PSI не влияет
+    assert evaluate(m(), "green", Config())[0] == "green"

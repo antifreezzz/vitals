@@ -12,6 +12,34 @@ from .config import Config, GB, MB
 from .tracker import ProcessTracker
 
 
+def parse_pressure(text: str) -> dict:
+    """{'some_avg10': float, 'full_avg10': float} из /proc/pressure/memory.
+
+    Пустой dict, если строки не распознаны (старое ядро/нет PSI).
+    """
+    out: dict = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if not parts or parts[0] not in ("some", "full"):
+            continue
+        for tok in parts[1:]:
+            if tok.startswith("avg10="):
+                try:
+                    out[f"{parts[0]}_avg10"] = float(tok[len("avg10="):])
+                except ValueError:
+                    pass
+    return out
+
+
+def read_psi(path: str = "/proc/pressure/memory") -> dict:
+    """PSI-метрики памяти или пустой dict, если файла нет."""
+    try:
+        with open(path) as f:
+            return parse_pressure(f.read())
+    except OSError:
+        return {}
+
+
 @dataclass
 class ProcInfo:
     pid: int
@@ -58,6 +86,7 @@ class Sampler:
 
     def sample(self, tracker: ProcessTracker) -> dict:
         vm = psutil.virtual_memory()
+        psi = read_psi()
         procs = self.top_processes()
         spikes = tracker.update(procs[: self.cfg.track_n])
         biggest = procs[0] if procs else None
@@ -65,10 +94,14 @@ class Sampler:
             "mem_avail_pct": vm.available / self.total * 100,
             "mem_avail_gb": vm.available / GB,
             "swap_out_rate": self.swap_out_rate_mb_s(),
+            "mem_psi_full10": psi.get("full_avg10"),
+            "mem_psi_some10": psi.get("some_avg10"),
             "load1": os.getloadavg()[0],
             "ncpu": self.ncpu,
             "spikes": spikes,
             "biggest_name": biggest.name if biggest else "?",
             "biggest_pct": (biggest.rss / self.total * 100) if biggest else 0.0,
             "top": procs[: self.cfg.top_n],
+            "tracked": procs[: self.cfg.track_n],
+            "growth": tracker.growth_by_pid(),
         }
