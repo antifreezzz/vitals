@@ -55,12 +55,21 @@ def test_app_from_path_none_when_all_generic():
     assert _app_from_path("/usr/bin/1.2.3") is None
 
 
+def test_app_from_path_skips_username_after_home():
+    # бинарь прямо в домашней папке -> не выдаём имя юзера за приложение
+    assert _app_from_path("/home/antifreezzz/2.1.161") is None
+    assert _app_from_path("/Users/bob/3.0.0") is None
+
+
 def test_looks_uninformative():
     assert _looks_uninformative("2.1.161")
     assert _looks_uninformative("v3.0.0")
     assert _looks_uninformative("1.2-3")
     assert not _looks_uninformative("python3")
     assert not _looks_uninformative("firefox")
+    assert not _looks_uninformative("v8")    # одиночный токен без разделителя
+    assert not _looks_uninformative("161")
+    assert not _looks_uninformative("i3")
 
 
 def test_version_named_without_useful_path_stays_name():

@@ -12,11 +12,14 @@ import re
 # каталоги, не несущие имени приложения — пропускаем при выводе аппа из пути
 _GENERIC_DIRS = {
     "versions", "version", "bin", "sbin", "dist", "build", "current", "app",
-    "lib", "libexec", "share", "local", ".local", "opt", "usr", "home",
+    "lib", "libexec", "share", "local", ".local", "opt", "usr", "home", "users",
     "node_modules", "release", "releases", "x64", "x86_64-linux-gnu", "target",
 }
-# имя-«версия»: 2.1.161, v3.0.0, 1.2-3 и т.п.
-_VERSION_RE = re.compile(r"v?\d+([.\-]\d+)*$")
+# каталоги, дети которых — имена пользователей, а не приложений
+_HOME_DIRS = {"home", "users"}
+# имя-«версия» с хотя бы одним разделителем: 2.1.161, v3.0.0, 1.2-3
+# (одиночные токены вроде v8/161 НЕ считаем версией, чтобы не путать с именем)
+_VERSION_RE = re.compile(r"v?\d+([.\-]\d+)+")
 
 
 def _looks_uninformative(name: str) -> bool:
@@ -27,11 +30,14 @@ def _looks_uninformative(name: str) -> bool:
 def _app_from_path(path: str) -> str | None:
     """Вытащить имя приложения из пути к exe: .../claude/versions/2.1.161 -> claude."""
     parts = [p for p in path.split("/") if p][:-1]  # без самого basename
-    for seg in reversed(parts):
+    for i in range(len(parts) - 1, -1, -1):
+        seg = parts[i]
         if seg.lower() in _GENERIC_DIRS:
             continue
         if _looks_uninformative(seg):
             continue
+        if i > 0 and parts[i - 1].lower() in _HOME_DIRS:
+            continue  # это имя пользователя (.../home/<user>/...), не приложение
         return seg
     return None
 
