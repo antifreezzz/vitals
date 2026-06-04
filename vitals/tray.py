@@ -118,7 +118,7 @@ class App:
         for i, row in enumerate(self.proc_items):
             if i < len(top):
                 p = top[i]
-                row["item"].set_label(f"{p.name}  {p.rss / GB:.1f}G")
+                row["item"].set_label(f"{label_for(p.pid, p.name)}  {p.rss / GB:.1f}G")
                 row["item"].show()
                 self.row_targets[i] = (p.pid, p.name, p.mine)
                 row["kill"].set_sensitive(p.mine)
