@@ -41,6 +41,31 @@ def read_psi(path: str = "/proc/pressure/memory") -> dict:
         return {}
 
 
+def hottest_sensor(temps: dict, chips=()) -> tuple[float, str] | None:
+    """Самый горячий сенсор из структуры psutil.sensors_temperatures().
+
+    temps: {chip: [shwtemp(label, current, high, critical), ...]}.
+    chips: фильтр имён чипов (пусто = все). None если нет валидных показаний.
+    Возвращает (°C, "chip/label").
+    """
+    best_c: float | None = None
+    best_label = ""
+    for chip, entries in temps.items():
+        if chips and chip not in chips:
+            continue
+        for e in entries:
+            cur = getattr(e, "current", None)
+            if cur is None:
+                continue
+            if best_c is None or cur > best_c:
+                best_c = cur
+                lbl = getattr(e, "label", "") or ""
+                best_label = f"{chip}/{lbl}" if lbl else chip
+    if best_c is None:
+        return None
+    return best_c, best_label
+
+
 @dataclass
 class ProcInfo:
     pid: int
@@ -85,6 +110,33 @@ class Sampler:
         self._prev_t = now
         return max(rate, 0.0)
 
+    def disk_free(self) -> tuple[float | None, float | None]:
+        """(free_pct, free_gb) для cfg.disk_path или (None, None) при ошибке."""
+        if not self.cfg.monitor_disk:
+            return None, None
+        try:
+            du = psutil.disk_usage(self.cfg.disk_path)
+        except OSError:
+            return None, None
+        free_pct = du.free / du.total * 100 if du.total else 0.0
+        return free_pct, du.free / GB
+
+    def temperature(self) -> tuple[float | None, str | None]:
+        """(°C, label) самого горячего сенсора или (None, None)."""
+        if not self.cfg.monitor_temp:
+            return None, None
+        fn = getattr(psutil, "sensors_temperatures", None)
+        if fn is None:
+            return None, None
+        try:
+            temps = fn()
+        except (OSError, RuntimeError):
+            return None, None
+        hot = hottest_sensor(temps or {}, self.cfg.temp_chips)
+        if hot is None:
+            return None, None
+        return hot
+
     def sample(self, tracker: ProcessTracker) -> dict:
         vm = psutil.virtual_memory()
         psi = read_psi()
@@ -100,6 +152,8 @@ class Sampler:
         # чтобы не дёргать /proc каждый тик на холостом ходу
         if biggest and biggest_pct >= self.cfg.biggest_proc_pct:
             biggest_name = label_for(biggest.pid, biggest.name)
+        disk_free_pct, disk_free_gb = self.disk_free()
+        temp_max_c, temp_label = self.temperature()
         return {
             "mem_avail_pct": vm.available / self.total * 100,
             "mem_avail_gb": vm.available / GB,
@@ -108,6 +162,10 @@ class Sampler:
             "mem_psi_some10": psi.get("some_avg10"),
             "load1": os.getloadavg()[0],
             "ncpu": self.ncpu,
+            "disk_free_pct": disk_free_pct,
+            "disk_free_gb": disk_free_gb,
+            "temp_max_c": temp_max_c,
+            "temp_label": temp_label,
             "spikes": spikes,
             "biggest_name": biggest_name,
             "biggest_pct": biggest_pct,

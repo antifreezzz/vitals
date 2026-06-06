@@ -51,6 +51,16 @@ class Config:
     vram_yellow_pct: float = 20.0     # VRAM free% ниже -> yellow
     vram_red_pct: float = 8.0         # VRAM free% ниже -> red
     vram_total_gb: float = 0.0        # 0 = автоопределение из PCI BAR
+    # диск (свободно% на основном разделе)
+    monitor_disk: bool = True
+    disk_path: str = "/"              # за каким путём следить
+    disk_yellow_pct: float = 10.0     # free% ниже -> yellow
+    disk_red_pct: float = 5.0         # free% ниже -> red
+    # температуры (psutil.sensors_temperatures)
+    monitor_temp: bool = True
+    temp_yellow_c: float = 85.0       # °C самого горячего сенсора -> yellow
+    temp_red_c: float = 95.0          # °C -> red
+    temp_chips: list[str] = field(default_factory=list)  # пусто = все чипы
     # поведение
     top_n: int = 3                    # прожор в меню
     track_n: int = 15                 # процессов трекать на спайки
@@ -84,6 +94,14 @@ _EDITABLE: list[tuple[str, str]] = [
     ("vram_yellow_pct", "VRAM free% ниже -> yellow"),
     ("vram_red_pct", "VRAM free% ниже -> red"),
     ("vram_total_gb", "ёмкость VRAM в ГБ (0 = автоопределение)"),
+    ("monitor_disk", "следить за свободным местом на диске"),
+    ("disk_path", "путь, по которому мерить свободное место"),
+    ("disk_yellow_pct", "диск free% ниже -> yellow"),
+    ("disk_red_pct", "диск free% ниже -> red"),
+    ("monitor_temp", "следить за температурами (sensors)"),
+    ("temp_yellow_c", "°C самого горячего сенсора -> yellow"),
+    ("temp_red_c", "°C самого горячего сенсора -> red"),
+    ("temp_chips", "чипы-сенсоры для слежки (пусто = все)"),
     ("auto_kill", "АВТО-kill виновника в предсмертном состоянии (PSI)"),
     ("psi_kill_pct", "PSI full avg10 % → резать (НЕ some)"),
     ("psi_kill_secs", "держаться выше порога столько секунд перед резом"),

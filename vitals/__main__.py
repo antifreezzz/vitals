@@ -31,6 +31,15 @@ def run_once(cfg: Config) -> None:
     else:
         print("PSI full : недоступен")
     print(f"load1    : {m['load1']:.2f} / {m['ncpu']} cpu")
+    if m.get("disk_free_pct") is not None:
+        print(f"Disk     : {m['disk_free_gb']:.0f}G free "
+              f"({m['disk_free_pct']:.0f}%) [{cfg.disk_path}]")
+    else:
+        print("Disk     : недоступен")
+    if m.get("temp_max_c") is not None:
+        print(f"Temp     : {m['temp_max_c']:.0f}°C ({m['temp_label']})")
+    else:
+        print("Temp     : недоступна")
     print(f"biggest  : {m['biggest_name']} ({m['biggest_pct']:.0f}% RAM)")
     if vram is not None:
         print(f"VRAM     : {vram['used_gb']:.1f}/{vram['total_gb']:.0f}G "

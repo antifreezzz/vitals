@@ -9,6 +9,24 @@ from .config import Config
 LEVELS = ["green", "yellow", "red"]
 
 
+def free_zone(pct: float, yellow: float, red: float) -> str:
+    """Зона для метрики «свободно%»: ниже = хуже. Порог не считается выходом."""
+    if pct < red:
+        return "red"
+    if pct < yellow:
+        return "yellow"
+    return "green"
+
+
+def high_zone(val: float, yellow: float, red: float) -> str:
+    """Зона для метрики, где выше = хуже (температура). Порог = уже в зоне."""
+    if val >= red:
+        return "red"
+    if val >= yellow:
+        return "yellow"
+    return "green"
+
+
 def evaluate(m: dict, prev_state: str, cfg: Config) -> tuple[str, list[str]]:
     level = 0
     reasons: list[str] = []
@@ -56,6 +74,29 @@ def evaluate(m: dict, prev_state: str, cfg: Config) -> tuple[str, list[str]]:
         elif vfree < cfg.vram_yellow_pct:
             level = max(level, 1)
             reasons.append(f"VRAM {vfree:.0f}% free")
+
+    # --- диск (если доступен) ---
+    dfree = m.get("disk_free_pct")
+    if dfree is not None:
+        zone = free_zone(dfree, cfg.disk_yellow_pct, cfg.disk_red_pct)
+        if zone == "red":
+            level = 2
+            reasons.append(f"Disk {dfree:.0f}% free")
+        elif zone == "yellow":
+            level = max(level, 1)
+            reasons.append(f"Disk {dfree:.0f}% free")
+
+    # --- температуры (если доступны) ---
+    temp = m.get("temp_max_c")
+    if temp is not None:
+        label = m.get("temp_label") or "temp"
+        zone = high_zone(temp, cfg.temp_yellow_c, cfg.temp_red_c)
+        if zone == "red":
+            level = 2
+            reasons.append(f"{label} {temp:.0f}°C")
+        elif zone == "yellow":
+            level = max(level, 1)
+            reasons.append(f"{label} {temp:.0f}°C")
 
     # --- load average ---
     if m.get("load1", 0) >= cfg.load_yellow_factor * m.get("ncpu", 1):
