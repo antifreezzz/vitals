@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import psutil
 
 from .config import Config, GB, MB
+from .identify import label_for
 from .tracker import ProcessTracker
 
 
@@ -89,7 +90,16 @@ class Sampler:
         psi = read_psi()
         procs = self.top_processes()
         spikes = tracker.update(procs[: self.cfg.track_n])
+        # спайки редки — навешиваем человекочитаемый ярлык на каждый виновника
+        for sp in spikes:
+            sp["name"] = label_for(sp["pid"], sp["name"])
         biggest = procs[0] if procs else None
+        biggest_pct = (biggest.rss / self.total * 100) if biggest else 0.0
+        biggest_name = biggest.name if biggest else "?"
+        # ярлык «прожоры» резолвим только когда она реально жрёт (порог red) —
+        # чтобы не дёргать /proc каждый тик на холостом ходу
+        if biggest and biggest_pct >= self.cfg.biggest_proc_pct:
+            biggest_name = label_for(biggest.pid, biggest.name)
         return {
             "mem_avail_pct": vm.available / self.total * 100,
             "mem_avail_gb": vm.available / GB,
@@ -99,8 +109,8 @@ class Sampler:
             "load1": os.getloadavg()[0],
             "ncpu": self.ncpu,
             "spikes": spikes,
-            "biggest_name": biggest.name if biggest else "?",
-            "biggest_pct": (biggest.rss / self.total * 100) if biggest else 0.0,
+            "biggest_name": biggest_name,
+            "biggest_pct": biggest_pct,
             "top": procs[: self.cfg.top_n],
             "tracked": procs[: self.cfg.track_n],
             "growth": tracker.growth_by_pid(),
