@@ -10,7 +10,7 @@ import signal
 import subprocess
 
 from .config import Config, LOG_PATH, GB, save_config
-from .evaluator import LEVELS, evaluate
+from .evaluator import LEVELS, evaluate, free_zone, high_zone
 from .iconset import ensure_icons
 from .notify import Notifier, log_event, notify
 from .sampler import Sampler
@@ -19,6 +19,17 @@ from . import gpu as gpu_mod
 from . import fullscreen as fs_mod
 from .killer import AutoKiller
 from .identify import label_for
+
+# Цвет несём emoji-точкой в тексте пункта: под AppIndicator меню рендерит хост
+# панели через dbusmenu, и Pango-разметка (цвет/жирный) может не примениться.
+DOT = {"green": "🟢", "yellow": "🟡", "red": "🔴"}
+
+
+def _dot(zone: str, always: bool = False) -> str:
+    """Префикс-точка по зоне. Для green возвращает пусто, если not always."""
+    if zone == "green" and not always:
+        return ""
+    return DOT[zone] + " "
 
 
 class App:
@@ -58,13 +69,19 @@ class App:
         Gtk = self.Gtk
         menu = Gtk.Menu()
 
+        # Информационные строки оставляем sensitive (иначе тема рисует их
+        # серыми и нечитаемыми). Клик по ним ничего не делает — обработчика нет.
         self.hdr = Gtk.MenuItem(label="…")
-        self.hdr.set_sensitive(False)
         menu.append(self.hdr)
 
         self.vram_item = Gtk.MenuItem(label="")
-        self.vram_item.set_sensitive(False)
         menu.append(self.vram_item)
+
+        self.disk_item = Gtk.MenuItem(label="")
+        menu.append(self.disk_item)
+
+        self.temp_item = Gtk.MenuItem(label="")
+        menu.append(self.temp_item)
 
         menu.append(Gtk.SeparatorMenuItem())
 
@@ -103,18 +120,43 @@ class App:
         self.menu = menu
         self.ind.set_menu(menu)  # вызывается ОДИН раз
 
-    def _update_menu(self, header: str, top, vram: dict | None) -> None:
-        self.hdr.set_label(header)
+    def _update_menu(self, header: str, m: dict, vram: dict | None,
+                     state: str) -> None:
+        cfg = self.cfg
+        # заголовок: точка по общему состоянию (показываем всегда, даже green)
+        self.hdr.set_label(_dot(state, always=True) + header)
 
         if vram is not None:
+            zone = free_zone(vram["free_pct"], cfg.vram_yellow_pct, cfg.vram_red_pct)
             self.vram_item.set_label(
-                f"VRAM {vram['used_gb']:.1f}/{vram['total_gb']:.0f}G "
+                _dot(zone) + f"VRAM {vram['used_gb']:.1f}/{vram['total_gb']:.0f}G "
                 f"({vram['free_pct']:.0f}% free)"
             )
             self.vram_item.show()
         else:
             self.vram_item.hide()
 
+        dfree = m.get("disk_free_pct")
+        if dfree is not None:
+            zone = free_zone(dfree, cfg.disk_yellow_pct, cfg.disk_red_pct)
+            self.disk_item.set_label(
+                _dot(zone) + f"Disk {m['disk_free_gb']:.0f}G free ({dfree:.0f}%)"
+            )
+            self.disk_item.show()
+        else:
+            self.disk_item.hide()
+
+        temp = m.get("temp_max_c")
+        if temp is not None:
+            zone = high_zone(temp, cfg.temp_yellow_c, cfg.temp_red_c)
+            self.temp_item.set_label(
+                _dot(zone) + f"Temp {temp:.0f}°C ({m.get('temp_label') or '?'})"
+            )
+            self.temp_item.show()
+        else:
+            self.temp_item.hide()
+
+        top = m["top"]
         for i, row in enumerate(self.proc_items):
             if i < len(top):
                 p = top[i]
@@ -200,7 +242,7 @@ class App:
             reasons = reasons or ["(simulate)"]
 
         header = f"RAM {m['mem_avail_gb']:.1f}G free ({m['mem_avail_pct']:.0f}%)"
-        self._update_menu(header, m["top"], vram)
+        self._update_menu(header, m, vram, new_state)
 
         self.ind.set_icon_full(self.icons[new_state], header)
         self.ind.set_label(
