@@ -39,6 +39,17 @@ class App:
         gi.require_version("AyatanaAppIndicator3", "0.1")
         from gi.repository import Gtk, GLib, AyatanaAppIndicator3 as AppInd
 
+        # libayatana-appindicator печатает deprecation-WARNING в stderr при
+        # создании индикатора — апстрим-косметика, не наша. Глушим её домен,
+        # чтобы foreground-запуск был чистым.
+        GLib.log_set_handler(
+            "libayatana-appindicator",
+            GLib.LogLevelFlags.LEVEL_WARNING
+            | GLib.LogLevelFlags.FLAG_FATAL
+            | GLib.LogLevelFlags.FLAG_RECURSION,
+            lambda *a: None,
+        )
+
         self.Gtk = Gtk
         self.GLib = GLib
         self.cfg = cfg
