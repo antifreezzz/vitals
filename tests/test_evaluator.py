@@ -5,7 +5,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from vitals.config import Config
-from vitals.evaluator import evaluate
+from vitals.evaluator import evaluate, free_zone, high_zone
 
 
 def m(**over):
@@ -82,3 +82,49 @@ def test_psi_below_threshold_ignored():
 def test_psi_absent_ignored():
     # нет ключа mem_psi_full10 -> PSI не влияет
     assert evaluate(m(), "green", Config())[0] == "green"
+
+
+def test_disk_yellow():
+    assert evaluate(m(disk_free_pct=8.0), "green", Config())[0] == "yellow"
+
+
+def test_disk_red():
+    state, reasons = evaluate(m(disk_free_pct=3.0), "green", Config())
+    assert state == "red" and any("Disk" in r for r in reasons)
+
+
+def test_disk_absent_is_ignored():
+    # нет ключа disk_free_pct -> диск не влияет
+    assert evaluate(m(), "green", Config())[0] == "green"
+
+
+def test_temp_yellow():
+    state, reasons = evaluate(
+        m(temp_max_c=88.0, temp_label="k10temp"), "green", Config())
+    assert state == "yellow" and any("88" in r for r in reasons)
+
+
+def test_temp_red():
+    state, reasons = evaluate(
+        m(temp_max_c=97.0, temp_label="k10temp"), "green", Config())
+    assert state == "red" and any("k10temp" in r for r in reasons)
+
+
+def test_temp_absent_is_ignored():
+    assert evaluate(m(), "green", Config())[0] == "green"
+
+
+def test_free_zone_boundaries():
+    assert free_zone(50.0, 10.0, 5.0) == "green"
+    assert free_zone(10.0, 10.0, 5.0) == "green"   # на пороге не хуже
+    assert free_zone(9.9, 10.0, 5.0) == "yellow"
+    assert free_zone(5.0, 10.0, 5.0) == "yellow"
+    assert free_zone(4.9, 10.0, 5.0) == "red"
+
+
+def test_high_zone_boundaries():
+    assert high_zone(70.0, 85.0, 95.0) == "green"
+    assert high_zone(84.9, 85.0, 95.0) == "green"
+    assert high_zone(85.0, 85.0, 95.0) == "yellow"
+    assert high_zone(94.9, 85.0, 95.0) == "yellow"
+    assert high_zone(95.0, 85.0, 95.0) == "red"
